@@ -1,5 +1,13 @@
 #+title: agent-shell-attention NEWS
 
+* Unreleased
+
+** Keep background completions unread
+
+Automatic acknowledgment now checks the selected window's buffer.
+Buffer-list changes during background processing no longer clear unread
+replies in a session that the user is not viewing.
+
 * Version 0.0.5 (2026-11-12)
 
 ** Fix parallel permission prompts

@@ -276,21 +276,63 @@
       (get-buffer (substring name 0 (- (length name)
                                        (length " [viewport]")))))))
 
+(ert-deftest agent-shell-attention-background-completion-stays-unread ()
+  "Background buffer-list changes must not acknowledge a completed turn."
+  (let ((agent-shell-attention--pending (make-hash-table :test #'eq))
+        (agent-shell-attention--busy (make-hash-table :test #'eq))
+        (agent-shell-attention--busy-since (make-hash-table :test #'eq))
+        (agent-shell-attention--last-event (make-hash-table :test #'eq))
+        (agent-shell-attention--subscriptions (make-hash-table :test #'eq))
+        (agent-shell-attention-mode nil)
+        (agent-shell-attention-inhibit-auto-acknowledge nil)
+        (shell (generate-new-buffer "*asa-background-shell*"))
+        (document (generate-new-buffer "*asa-background-document*"))
+        (buffer-list-update-hook '(agent-shell-attention--maybe-clear-current)))
+    (unwind-protect
+        (save-window-excursion
+          (switch-to-buffer document)
+          (with-current-buffer shell
+            (agent-shell-mode)
+            (agent-shell-attention--handle-event
+             shell '((:event . turn-complete)
+                     (:data . ((:stop-reason . "end_turn")))))
+            (should (agent-shell-attention-unread-p shell))
+            ;; Creating a buffer runs the hook with the background shell
+            ;; current, while the selected window still shows another buffer.
+            (let ((buffer (generate-new-buffer " *asa-background-update*")))
+              (kill-buffer buffer))
+            (should (agent-shell-attention-unread-p shell))
+            (let ((agent-shell-attention-mode t)
+                  (agent-shell-attention--indicator-counts '(0 . 0)))
+              (agent-shell-attention--update-indicator)
+              (should (equal agent-shell-attention--indicator-counts '(1 . 1))))
+            (let ((agent-shell-attention-inhibit-auto-acknowledge t))
+              (switch-to-buffer shell)
+              (should (agent-shell-attention-unread-p shell)))
+            (switch-to-buffer document)
+            ;; Actually visiting the shell acknowledges the reply.
+            (switch-to-buffer shell)
+            (should-not (agent-shell-attention-unread-p shell))))
+      (kill-buffer shell)
+      (kill-buffer document))))
+
 (ert-deftest agent-shell-attention--maybe-clear-current-clears-via-viewport ()
   "Selecting a session's viewport clears the session's pending flag."
   (let ((shell (generate-new-buffer "*asa-clear-shell*"))
         (viewport (generate-new-buffer "*asa-clear-shell* [viewport]")))
     (unwind-protect
-        (cl-letf (((symbol-function 'agent-shell-viewport--shell-buffer)
-                   #'agent-shell-attention-test--viewport-resolver))
-          (with-current-buffer shell (agent-shell-mode))
-          (puthash shell (cons "Needs input" (float-time))
-                   agent-shell-attention--pending)
-          (with-current-buffer viewport
-            (setq major-mode 'agent-shell-viewport-view-mode)
-            (should (agent-shell-attention-unread-p (current-buffer)))
-            (agent-shell-attention--maybe-clear-current))
-          (should-not (gethash shell agent-shell-attention--pending)))
+        (save-window-excursion
+          (cl-letf (((symbol-function 'agent-shell-viewport--shell-buffer)
+                     #'agent-shell-attention-test--viewport-resolver))
+            (with-current-buffer shell (agent-shell-mode))
+            (puthash shell (cons "Needs input" (float-time))
+                     agent-shell-attention--pending)
+            (with-current-buffer viewport
+              (setq major-mode 'agent-shell-viewport-view-mode)
+              (should (agent-shell-attention-unread-p (current-buffer))))
+            (switch-to-buffer viewport)
+            (agent-shell-attention--maybe-clear-current)
+            (should-not (gethash shell agent-shell-attention--pending))))
       (remhash shell agent-shell-attention--pending)
       (kill-buffer shell)
       (kill-buffer viewport))))
@@ -300,18 +342,20 @@
   (let ((shell (generate-new-buffer "*asa-clear-perm*"))
         (viewport (generate-new-buffer "*asa-clear-perm* [viewport]")))
     (unwind-protect
-        (cl-letf (((symbol-function 'agent-shell-viewport--shell-buffer)
-                   #'agent-shell-attention-test--viewport-resolver))
-          (with-current-buffer shell
-            (agent-shell-mode)
-            (setq agent-shell--state
-                  (agent-shell-attention-test--permission-state "req-1" "tc-1")))
-          (puthash shell (cons "Permission: write" (float-time))
-                   agent-shell-attention--pending)
-          (with-current-buffer viewport
-            (setq major-mode 'agent-shell-viewport-view-mode)
-            (agent-shell-attention--maybe-clear-current))
-          (should (gethash shell agent-shell-attention--pending)))
+        (save-window-excursion
+          (cl-letf (((symbol-function 'agent-shell-viewport--shell-buffer)
+                     #'agent-shell-attention-test--viewport-resolver))
+            (with-current-buffer shell
+              (agent-shell-mode)
+              (setq agent-shell--state
+                    (agent-shell-attention-test--permission-state "req-1" "tc-1")))
+            (puthash shell (cons "Permission: write" (float-time))
+                     agent-shell-attention--pending)
+            (with-current-buffer viewport
+              (setq major-mode 'agent-shell-viewport-view-mode))
+            (switch-to-buffer viewport)
+            (agent-shell-attention--maybe-clear-current)
+            (should (gethash shell agent-shell-attention--pending))))
       (remhash shell agent-shell-attention--pending)
       (kill-buffer shell)
       (kill-buffer viewport))))

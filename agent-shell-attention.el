@@ -676,7 +676,8 @@ even when `agent-shell-attention-inhibit-auto-acknowledge' is non-nil."
 (defun agent-shell-attention--maybe-clear-current ()
   "Acknowledge the selected session unless automatic acknowledgment is inhibited."
   (unless agent-shell-attention-inhibit-auto-acknowledge
-    (agent-shell-attention-acknowledge (current-buffer))))
+    ;; Buffer-list changes can run this hook with a background buffer current.
+    (agent-shell-attention-acknowledge (window-buffer (selected-window)))))
 
 ;;; Navigation UI
 
